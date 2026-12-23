@@ -4,6 +4,17 @@ provides :squid
 unified_mode true
 
 property :package_name, String, default: 'squid'
+property :package_version, String
+property :binary_path, String, default: lazy { package_name }
+property :visible_hostname, String, regex: /\A[^\s]+\z/
+property :hosts_file, String, default: '/etc/hosts'
+property :use_data_bags, [true, false], default: true
+property :access_logs, Array, callbacks: { 'must specify at least one destination' => proc { |logs| !logs.empty? && logs.all?(String) } }
+property :refresh_patterns, Array
+property :max_mem_obj_size_kb, Integer, callbacks: { 'must be nonnegative' => proc { |v| v >= 0 } }
+property :min_obj_size_kb, Integer, callbacks: { 'must be nonnegative' => proc { |v| v >= 0 } }
+property :cache_swap_low, Integer, callbacks: { 'must be a percentage' => proc { |v| (0..100).cover?(v) } }
+property :cache_swap_high, Integer, callbacks: { 'must be a percentage' => proc { |v| (0..100).cover?(v) } }
 property :service_name, String, default: 'squid'
 property :config_dir, String, default: lazy { platform_family?('freebsd') ? '/usr/local/etc/squid' : '/etc/squid' }
 property :config_include_dir, [String, nil]
@@ -38,7 +49,7 @@ property :enable_cache_dir, [true, false], default: true
 property :logformats, Hash, default: {}
 property :access_log_option, String, default: 'squid'
 property :log_module, [String, nil]
-property :cache_peer, [String, nil]
+property :cache_peer, [String, Array, nil]
 property :detected_version, [Float, Integer, String, nil]
 property :enable_ldap, [true, false], default: false
 property :ldap_host, [String, nil]
@@ -55,7 +66,13 @@ property :ldap_authcredentialsttl, String, default: '1 minute'
 default_action :install
 
 action :install do
-  package new_resource.package_name
+  if new_resource.cache_swap_low || new_resource.cache_swap_high
+    raise ArgumentError, 'cache_swap_low must be below cache_swap_high' unless (new_resource.cache_swap_low || 90) < (new_resource.cache_swap_high || 95)
+  end
+
+  package new_resource.package_name do
+    version new_resource.package_version if new_resource.package_version
+  end
 
   template '/etc/sysconfig/squid' do
     source 'redhat/sysconfig/squid.erb'
@@ -86,6 +103,7 @@ action :install do
 
     file "#{new_resource.config_include_dir}/dummy.conf" do
       content '# Dummy conf to enable Squid includes in conf.d'
+      action :create_if_missing
       mode '0644'
     end
   end
@@ -115,7 +133,7 @@ action :install do
   end
 
   execute 'initialize squid cache dir' do
-    command "#{new_resource.package_name} -Nz"
+    command [new_resource.binary_path, '-Nz', '-f', new_resource.config_file]
     creates ::File.join(new_resource.cache_dir, '00')
     notifies :stop, "service[#{new_resource.service_name}]", :before
     notifies :start, "service[#{new_resource.service_name}]"
@@ -139,13 +157,15 @@ action :remove do
   end
 
   if new_resource.config_include_dir
-    file "#{new_resource.config_include_dir}/dummy.conf" do
+    placeholder = ::File.join(new_resource.config_include_dir, 'dummy.conf')
+    file placeholder do
       action :delete
+      only_if { ::File.file?(placeholder) && ::File.read(placeholder) == '# Dummy conf to enable Squid includes in conf.d' }
     end
 
     directory new_resource.config_include_dir do
-      recursive true
       action :delete
+      only_if { ::Dir.exist?(new_resource.config_include_dir) && ::Dir.empty?(new_resource.config_include_dir) }
     end
   end
 
@@ -163,15 +183,28 @@ action_class do
   include SquidCookbook::Helpers
 
   def squid_config_variables
-    loaded_host_acls = new_resource.host_acls + squid_load_host_acl(new_resource.hosts_databag_name)
-    loaded_url_acls = new_resource.url_acls + squid_load_url_acl(new_resource.urls_databag_name, new_resource.acl_element)
-    loaded_acls = new_resource.acls + squid_load_acls(new_resource.acls_databag_name)
+    loaded_host_acls = new_resource.host_acls
+    loaded_url_acls = new_resource.url_acls
+    loaded_acls = new_resource.acls
+    if new_resource.use_data_bags
+      loaded_host_acls += squid_load_host_acl(new_resource.hosts_databag_name)
+      loaded_url_acls += squid_load_url_acl(new_resource.urls_databag_name, new_resource.acl_element)
+      loaded_acls += squid_load_acls(new_resource.acls_databag_name)
+    end
 
     Chef::Log.debug("Squid host_acls: #{loaded_host_acls}")
     Chef::Log.debug("Squid url_acls: #{loaded_url_acls}")
     Chef::Log.debug("Squid acls: #{loaded_acls}")
 
     {
+      access_logs: new_resource.access_logs,
+      cache_swap_low: new_resource.cache_swap_low,
+      cache_swap_high: new_resource.cache_swap_high,
+      hosts_file: new_resource.hosts_file,
+      max_mem_obj_size_kb: new_resource.max_mem_obj_size_kb,
+      min_obj_size_kb: new_resource.min_obj_size_kb,
+      refresh_patterns: new_resource.refresh_patterns,
+      visible_hostname: new_resource.visible_hostname,
       access_log_option: new_resource.access_log_option,
       acls: loaded_acls,
       cache_dir: new_resource.cache_dir,
@@ -208,7 +241,7 @@ action_class do
       safe_ports: new_resource.safe_ports,
       ssl_ports: new_resource.ssl_ports,
       url_acl: loaded_url_acls,
-      version: new_resource.detected_version || squid_version_detected(new_resource.package_name),
+      version: new_resource.detected_version || squid_version_detected(new_resource.binary_path),
     }
   end
 end

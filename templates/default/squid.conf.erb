@@ -8,9 +8,12 @@ auth_param basic realm <%= @ldap_authrealm %>
 auth_param basic credentialsttl <%= @ldap_authcredentialsttl %>
 <% end %>
 
-<% if @cache_peer %>
-    <%= @cache_peer %>
-<% end %>
+<% if @visible_hostname -%>
+visible_hostname <%= @visible_hostname %>
+<% end -%>
+<% Array(@cache_peer).each do |peer| -%>
+<%= peer %>
+<% end -%>
 
 <%= "acl all src" if @version.to_i < 3 %>
 <%= "acl manager proto cache_object" if @version.to_f < 3.2 %>
@@ -31,13 +34,13 @@ acl CONNECT method CONNECT
 
 # Managed with Chef
 <% @host_acl.each do |host| %>
-acl <%= host[0] %> <%= host[1] %> <%= host[2] %>
+acl <%= host.join(' ') %>
 <% end %>
 <% @url_acl.each do |url| %>
-acl <%= url[0] %> <%= url[1] %> <%= url[2] %>
+acl <%= url.join(' ') %>
 <% end %>
 <% @acls.each do |acl| %>
-http_access <%= acl[0] %> <%= acl[1] %> <%= acl[2] %>
+http_access <%= acl.join(' ') %>
 <% end %>
 
 http_access allow manager localhost
@@ -70,7 +73,18 @@ http_port <%= @port %>
 logformat <%= name %> <%= format %>
 <% end -%>
 
+<% if @access_logs -%>
+<% @access_logs.each do |destination| -%>
+access_log <%= destination %>
+<% end -%>
+<% else -%>
 access_log <%= !@log_module.nil? ? @log_module + ':' : '' %><%= @log_dir %>/access.log <%= @access_log_option %>
+<% end -%>
+<% if @refresh_patterns -%>
+<% @refresh_patterns.each do |pattern| -%>
+refresh_pattern <%= pattern %>
+<% end -%>
+<% else -%>
 refresh_pattern	    ^ftp:			1440	20%	10080
 refresh_pattern     ^gopher:			1440	0%	1440
 refresh_pattern	    -i (/cgi-bin/|\?)		0	0%	0
@@ -80,7 +94,20 @@ refresh_pattern     (Release|Package(.gz)*)$	0	20%	2880
 # refresh_pattern	    \.iso$			1440    20%	10080
 # refresh_pattern	    \.$			1440    20%	10080
 # refresh_pattern	    .				0	20%	4320
-hosts_file /etc/hosts
+<% end -%>
+hosts_file <%= @hosts_file %>
+<% if @min_obj_size_kb -%>
+minimum_object_size <%= @min_obj_size_kb %> KB
+<% end -%>
+<% if @max_mem_obj_size_kb -%>
+maximum_object_size_in_memory <%= @max_mem_obj_size_kb %> KB
+<% end -%>
+<% if @cache_swap_low -%>
+cache_swap_low <%= @cache_swap_low %>
+<% end -%>
+<% if @cache_swap_high -%>
+cache_swap_high <%= @cache_swap_high %>
+<% end -%>
 maximum_object_size <%= @max_obj_size %> <%= @max_obj_size_unit %>
 <%- if @enable_cache_dir %>
 cache_dir ufs <%= @cache_dir %> <%= @cache_size %> 16 256
