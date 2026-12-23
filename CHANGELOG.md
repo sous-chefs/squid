@@ -2,6 +2,13 @@
 
 This file is used to list changes made in each version of the squid cookbook.
 
+## [6.1.0](https://github.com/sous-chefs/squid/compare/v6.0.1...v6.1.0) (2026-12-23)
+
+
+### Features
+
+* manage Squid cache policies and ordered proxy rules ([#188](https://github.com/sous-chefs/squid/issues/188)) ([de07f9e](https://github.com/sous-chefs/squid/commit/de07f9e88a464035d846c9c5d779710b1a4ecc7e))
+
 ## [6.0.1](https://github.com/sous-chefs/squid/compare/v6.0.0...v6.0.1) (2026-07-09)
 
 
