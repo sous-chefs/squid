@@ -52,10 +52,9 @@ module SquidCookbook
       acls
     end
 
-    def squid_version_detected(package_name)
-      command = %(#{package_name} -v | grep Version | sed 's/.*Version \\\(.\\..\\\).*/\\1/g' | tr -d '\n')
-      command_out = shell_out(command)
-      command_out.stdout.to_f
+    def squid_version_detected(binary)
+      result = shell_out(binary, '-v')
+      [result.stdout, result.stderr].join("\n")[/Version\s+(\d+(?:\.\d+)?)/i, 1].to_f
     end
   end
 end

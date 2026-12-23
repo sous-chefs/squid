@@ -27,13 +27,13 @@ describe 'squid' do
     it { is_expected.to create_template('/etc/squid/squid.conf').with(mode: '0644') }
     it { is_expected.to enable_service('squid') }
     it { is_expected.to start_service('squid') }
-    it { is_expected.to run_execute('initialize squid cache dir').with(command: 'squid -Nz') }
+    it { is_expected.to run_execute('initialize squid cache dir').with(command: ['squid', '-Nz', '-f', '/etc/squid/squid.conf']) }
 
     it { is_expected.to render_file('/etc/squid/squid.conf').with_content('http_access deny all') }
     it { is_expected.to render_file('/etc/squid/squid.conf').with_content('icp_access deny all') }
     it { is_expected.to render_file('/etc/squid/squid.conf').with_content('http_port 3128') }
     it { is_expected.not_to render_file('/etc/squid/squid.conf').with_content('Include additional configuration files') }
-    it { is_expected.not_to create_file('/etc/squid/conf.d/dummy.conf') }
+    it { is_expected.not_to create_file_if_missing('/etc/squid/conf.d/dummy.conf') }
   end
 
   context 'with include directory and inline ACLs' do
@@ -50,7 +50,7 @@ describe 'squid' do
     end
 
     it { is_expected.to create_directory('/etc/squid/conf.d').with(owner: 'root', mode: '0755') }
-    it { is_expected.to create_file('/etc/squid/conf.d/dummy.conf') }
+    it { is_expected.to create_file_if_missing('/etc/squid/conf.d/dummy.conf') }
     it { is_expected.to render_file('/etc/squid/squid.conf').with_content('include /etc/squid/conf.d/*.conf') }
     it { is_expected.to render_file('/etc/squid/squid.conf').with_content('acl bastion src 192.168.0.2/32') }
     it { is_expected.to render_file('/etc/squid/squid.conf').with_content('http_access allow bastion yubikey') }
@@ -94,6 +94,17 @@ describe 'squid' do
   end
 
   context 'action :remove' do
+    before do
+      allow(Dir).to receive(:exist?).and_call_original
+      allow(Dir).to receive(:exist?).with('/etc/squid/conf.d').and_return(true)
+      allow(Dir).to receive(:empty?).and_call_original
+      allow(Dir).to receive(:empty?).with('/etc/squid/conf.d').and_return(true)
+      allow(File).to receive(:file?).and_call_original
+      allow(File).to receive(:file?).with('/etc/squid/conf.d/dummy.conf').and_return(true)
+      allow(File).to receive(:read).and_call_original
+      allow(File).to receive(:read).with('/etc/squid/conf.d/dummy.conf').and_return('# Dummy conf to enable Squid includes in conf.d')
+    end
+
     platform 'ubuntu', '24.04'
 
     recipe do
